@@ -41,3 +41,35 @@ def test_infer_failing_step_from_api_steps() -> None:
     ]
 
     assert infer_failing_step(steps) == "Run tests"
+
+
+def test_runner_error_prefers_diagnostic_over_setup_and_exit_code() -> None:
+    log = (
+        "##[group]Run npm ci\nInstalled eslint and jest\n\n"
+        "##[group]Run npm run build\n"
+        "2026-05-03T01:02:03Z ##[error]src/app.ts(4,2): error TS2304: Cannot find name 'cart'.\n"
+        "##[error]Process completed with exit code 2."
+    )
+    result = summarize_log(log)
+    assert result.error_message == "src/app.ts(4,2): error TS2304: Cannot find name 'cart'."
+    assert result.failing_step == "npm run build"
+    assert result.suggested_fix_category == "build_error"
+    assert "npm ci" not in str(result.stack_trace)
+
+
+def test_annotated_error_with_blank_lines_and_cleanup() -> None:
+    log = (
+        "##[group]Run build\n\n" + "setup\n" * 20
+        + "\x1b[31m::error file=src/api.ts,line=6::Cannot find module 'db'\x1b[0m\n"
+        "    at load (src/api.ts:6:2)\n##[group]Post cleanup"
+    )
+    result = summarize_log(log)
+    assert result.error_message == "Cannot find module 'db'"
+    assert result.stack_trace == "    at load (src/api.ts:6:2)"
+    assert result.failing_step == "build"
+
+
+def test_runner_exit_code_provides_fallback_message() -> None:
+    result = summarize_log("2026-05-01T00:00:00.000Z ##[error]Process completed with exit code 1.")
+    assert result.error_message == "Process completed with exit code 1."
+    assert result.suggested_fix_category == "unknown"

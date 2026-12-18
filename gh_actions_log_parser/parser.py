@@ -8,7 +8,14 @@ from collections.abc import Iterable
 from gh_actions_log_parser.models import FailureSummary
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-NOISE_PREFIXES = ("::error", "Error:", "error", "FAIL", "FAILED", "E   ")
+TIMESTAMP_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ", re.MULTILINE)
+ANNOTATION_RE = re.compile(r"^(?:##\[error\]|::error(?: [^:]*)?::)\s*(?P<msg>.+)")
+EXIT_MESSAGE = "Process completed with exit code "
+DIAGNOSTIC_RE = re.compile(
+    r"AssertionError|TypeError|SyntaxError|ReferenceError|TS\d{4}:|"
+    r"Module not found|Cannot find module|(?i:\b(?:eslint|pylint|flake8)\b.*\berror\b)"
+)
+GENERIC_RE = re.compile(r"\bFAIL(?:ED)?\b|^(?:Error:|error\b|E   )")
 
 
 def strip_ansi(text: str) -> str:
@@ -39,36 +46,23 @@ def detect_category(log_text: str) -> str:
 def extract_error_message(lines: list[str]) -> str | None:
     """Extract a concise primary error message from log lines."""
 
-    specific_patterns = [
-        re.compile(r"::error(?: [^:]*)?::(?P<msg>.+)"),
-        re.compile(r"(?P<msg>.*(?:AssertionError|TypeError|SyntaxError|ReferenceError).*)"),
-        re.compile(r"(?P<msg>.*(?:TS\d{4}:|Module not found|Cannot find module).*)"),
-        re.compile(r"(?P<msg>.*(?:ESLint|pylint|flake8).*)", re.IGNORECASE),
-    ]
-    generic_patterns = [
-        re.compile(r"(?P<msg>.*(?:FAILED|FAIL).*)"),
-    ]
-    for pattern_group in (specific_patterns, generic_patterns):
-        message = _first_pattern_match(lines, pattern_group)
-        if message:
-            return message
+    # Prefer a specific diagnostic over a test summary or the runner's exit status.
+    generic = None
+    exit_message = None
     for line in lines:
         clean = line.strip()
-        if clean.startswith(NOISE_PREFIXES):
+        annotation = ANNOTATION_RE.match(clean)
+        if annotation:
+            message = annotation.group("msg")
+            if message.startswith(EXIT_MESSAGE):
+                exit_message = _trim_message(message)
+                continue
+            return _trim_message(message)
+        if DIAGNOSTIC_RE.search(clean):
             return _trim_message(clean)
-    return None
-
-
-def _first_pattern_match(lines: list[str], patterns: list[re.Pattern[str]]) -> str | None:
-    for line in lines:
-        clean = line.strip()
-        if not clean:
-            continue
-        for pattern in patterns:
-            match = pattern.search(clean)
-            if match:
-                return _trim_message(match.group("msg"))
-    return None
+        if generic is None and GENERIC_RE.search(clean):
+            generic = _trim_message(clean)
+    return generic or exit_message
 
 
 def extract_stack_trace(lines: list[str], error_message: str | None) -> str | None:
@@ -120,38 +114,42 @@ def summarize_log(
 ) -> FailureSummary:
     """Build a structured summary from raw GitHub Actions log text."""
 
-    clean_text = strip_ansi(log_text)
+    clean_text = TIMESTAMP_RE.sub("", strip_ansi(log_text).lstrip("\ufeff"))
     lines = clean_text.splitlines()
     error_message = extract_error_message(lines)
+    category = detect_category(error_message or "")
     return FailureSummary(
         repository=repository,
         run_id=run_id,
         job_name=job_name,
-        failing_step=failing_step or parse_step_from_log(lines),
+        failing_step=failing_step or parse_step_from_log(lines, error_message),
         error_message=error_message,
         stack_trace=extract_stack_trace(lines, error_message),
-        suggested_fix_category=detect_category(clean_text),
+        suggested_fix_category=category if category != "unknown" else detect_category(clean_text),
         source=source,
     )
 
 
-def parse_step_from_log(lines: list[str]) -> str | None:
+def parse_step_from_log(lines: list[str], message: str | None = None) -> str | None:
     """Infer a step name from grouped GitHub Actions log output."""
 
     last_group: str | None = None
-    for line in lines:
+    error = message or extract_error_message(lines)
+    end = _find_error_index(lines, error) if error else len(lines)
+    for index, line in enumerate(lines):
+        if index > end:
+            break
         group_match = re.search(r"##\[group\](?:Run )?(?P<name>.+)", line)
         if group_match:
             last_group = group_match.group("name").strip()
-        if "::error" in line or "FAILED" in line or "AssertionError" in line or "TS" in line:
-            return last_group
     return last_group
 
 
 def _find_error_index(lines: list[str], error_message: str | None) -> int:
     if error_message:
+        needle = error_message.removesuffix("...") if len(error_message) == 300 else error_message
         for index, line in enumerate(lines):
-            if error_message in line or line.strip() in error_message:
+            if needle in line:
                 return index
     for index, line in enumerate(lines):
         if any(marker in line for marker in ("::error", "AssertionError", "TS", "FAILED", "FAIL")):
@@ -176,4 +174,4 @@ def _trim_message(message: str, max_length: int = 300) -> str:
     clean = message.strip()
     if len(clean) <= max_length:
         return clean
-    return clean[: max_length - 1].rstrip() + "..."
+    return clean[: max_length - 3].rstrip() + "..."

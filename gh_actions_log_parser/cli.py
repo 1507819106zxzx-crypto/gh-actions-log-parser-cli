@@ -41,7 +41,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="gha-log-parser",
         description="Parse a GitHub Actions run URL or log file into a JSON failure summary.",
     )
-    parser.add_argument("run_url", nargs="?", help="GitHub Actions run URL to analyze")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("run_url", nargs="?", help="GitHub Actions run URL to analyze")
+    source.add_argument("--from-log-file", metavar="PATH", help="Read a local log or - for stdin.")
     parser.add_argument(
         "--token",
         default=os.getenv("GITHUB_TOKEN"),
@@ -49,7 +51,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output.")
     parser.add_argument("--output", help="Write JSON to a file instead of stdout.")
-    parser.add_argument("--from-log-file", help="Parse a local log file instead of GitHub API.")
     parser.add_argument(
         "--repository",
         help="Repository name for local log parsing, e.g. owner/repo.",
@@ -69,24 +70,25 @@ def main(argv: list[str] | None = None) -> int:
         if args.from_log_file:
             summary = _summarize_local_file(args)
         else:
-            if not args.run_url:
-                parser.error("run_url is required unless --from-log-file is provided.")
             reference = parse_run_url(args.run_url)
             summary = GitHubActionsClient(token=args.token).summarize_run(reference)
+        payload = json.dumps(summary.to_dict(), indent=2 if args.pretty else None, sort_keys=True)
+        if args.output:
+            Path(args.output).write_text(payload + "\n", encoding="utf-8")
+        else:
+            print(payload)
     except (GitHubApiError, OSError, ValueError) as exc:
         print(f"gha-log-parser: {exc}", file=sys.stderr)
         return 2
 
-    payload = json.dumps(summary.to_dict(), indent=2 if args.pretty else None, sort_keys=True)
-    if args.output:
-        Path(args.output).write_text(payload + "\n", encoding="utf-8")
-    else:
-        print(payload)
     return 0
 
 
 def _summarize_local_file(args: argparse.Namespace):
-    log_text = Path(args.from_log_file).read_text(encoding="utf-8")
+    if args.from_log_file == "-":
+        log_text = sys.stdin.read()
+    else:
+        log_text = Path(args.from_log_file).read_text(encoding="utf-8-sig")
     return summarize_log(
         log_text,
         repository=args.repository,

@@ -75,7 +75,7 @@ class GitHubActionsClient:
     def _headers(self, accept: str = "application/vnd.github+json") -> dict[str, str]:
         headers = {
             "Accept": accept,
-            "User-Agent": "gh-actions-log-parser/0.1.0",
+            "User-Agent": "gh-actions-log-parser",
             "X-GitHub-Api-Version": "2022-11-28",
         }
         if self._token:
@@ -84,7 +84,13 @@ class GitHubActionsClient:
 
     @staticmethod
     def _default_fetch_text(url: str, headers: dict[str, str]) -> str:
-        request = urllib.request.Request(url, headers=headers)
+        request = urllib.request.Request(url)
+        for name, value in headers.items():
+            # Job logs redirect to a signed URL. Only GitHub needs the API token.
+            if name.lower() == "authorization":
+                request.add_unredirected_header(name, value)
+            else:
+                request.add_header(name, value)
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 data = response.read()

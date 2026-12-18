@@ -1,0 +1,10 @@
+{
+  "error_message": "E   AssertionError: expected 42, got 41",
+  "failing_step": "python -m pytest -q",
+  "job_name": null,
+  "repository": null,
+  "run_id": null,
+  "source": "log_file",
+  "stack_trace": "tests/test_cart.py:18: AssertionError",
+  "suggested_fix_category": "test_failure"
+}

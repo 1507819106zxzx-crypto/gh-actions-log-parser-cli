@@ -1,15 +1,16 @@
 [build-system]
-requires = ["setuptools>=69", "wheel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "gh-actions-log-parser"
-version = "0.1.0"
+version = "0.2.0"
 description = "Parse GitHub Actions run logs into structured failure summaries."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Codex WorkProtocol Agent" }]
 license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["github-actions", "ci", "logs", "cli"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -17,6 +18,10 @@ classifiers = [
   "Environment :: Console",
   "Topic :: Software Development :: Build Tools",
 ]
+
+[project.urls]
+Repository = "https://github.com/1507819106zxzx-crypto/gh-actions-log-parser-cli"
+Issues = "https://github.com/1507819106zxzx-crypto/gh-actions-log-parser-cli/issues"
 
 [project.scripts]
 gha-log-parser = "gh_actions_log_parser.cli:main"

@@ -1,0 +1,7 @@
+2026-05-16T10:21:04.0216321Z ##[group]Run python -m pytest -q
+2026-05-16T10:21:04.0216910Z python -m pytest -q
+2026-05-16T10:21:04.0218720Z ##[endgroup]
+2026-05-16T10:21:05.4670003Z FAILED tests/test_cart.py::test_total
+2026-05-16T10:21:05.4671100Z E   AssertionError: expected 42, got 41
+2026-05-16T10:21:05.4672211Z tests/test_cart.py:18: AssertionError
+2026-05-16T10:21:05.4719010Z ##[error]Process completed with exit code 1.

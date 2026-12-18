@@ -1,6 +1,8 @@
 """Tests for GitHub API orchestration with mocked responses."""
 
+import io
 import json
+import urllib.request
 
 from gh_actions_log_parser.github_api import GitHubActionsClient
 from gh_actions_log_parser.models import RunReference
@@ -52,3 +54,21 @@ def test_summarize_run_without_failed_jobs() -> None:
 
     assert summary.suggested_fix_category == "no_failed_job"
     assert summary.error_message is None
+
+
+def test_token_is_only_sent_to_the_api(monkeypatch) -> None:
+    def fake_open(request, timeout):
+        assert timeout > 0
+        assert request.get_header("Authorization") == "Bearer test-only"
+        if "/runs/" in request.full_url:
+            return io.BytesIO(b'{"jobs":[{"id":42,"conclusion":"failure"}]}')
+        redirect = urllib.request.HTTPRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "https://logs.example.org/job"
+        )
+        assert not redirect.has_header("Authorization")
+        return io.BytesIO(b"##[error]Example failure")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    client = GitHubActionsClient(token="test-only")
+    result = client.summarize_run(RunReference("octo", "repo", "123"))
+    assert result.error_message == "Example failure"
